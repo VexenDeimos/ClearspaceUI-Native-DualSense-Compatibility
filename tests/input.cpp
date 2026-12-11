@@ -1,4 +1,5 @@
 #include "Input.h"
+#include "BuildProfile.h"
 #include "NavFeedbackPolicy.h"
 #include <array>
 #include <cstdlib>
@@ -35,7 +36,22 @@ template<std::size_t N> void test(){
     r[o+7]=8;r[o+8]=0;r[o+4]=0;check(decode(r)->buttons==0&&decode(r)->lt==0);
     r[0]=0;check(!decode(r));
 }
-int main(){test<64>();test<78>();std::array<std::uint8_t,10> truncated{};check(!decode(truncated));
+int main(){
+    check(supportedSize(461312)&&supportedSize(459776)&&!supportedSize(459775));
+    check(selectProfile(461312,expectedHash)==&standardProfile);
+    check(selectProfile(459776,mos::expectedHash)==&mosProfile);
+    check(!selectProfile(461312,mos::expectedHash)&&!selectProfile(459776,expectedHash));
+    check(!selectProfile(461312,"unknown")&&!selectProfile(459776,"")&&!selectProfile(0,expectedHash));
+    check(standardProfile.inputRefs[0].rva==0x1dc20&&standardProfile.cacheRva==0x6e5a0&&standardProfile.frameCacheRva==0x6e4a8);
+    check(mosProfile.inputRefs[0].rva==0x1d400&&mosProfile.cacheRva==0x6d5a0&&mosProfile.frameCacheRva==0x6d4a8);
+    check(standardProfile.frameWrapperRva==0x1d540&&mosProfile.frameWrapperRva==0x1cd20);
+    check(standardProfile.gameVtableRva==mosProfile.gameVtableRva&&standardProfile.gameFrameRva==mosProfile.gameFrameRva);
+    for (auto* profile : {&standardProfile,&mosProfile}) {
+        for(const auto& ref:profile->inputRefs)check(!ref.bytes.empty()&&ref.rva+ref.bytes.size()<profile->imageSize);
+        for(const auto& ref:profile->navRefs)check(!ref.bytes.empty()&&ref.rva+ref.bytes.size()<profile->imageSize);
+    }
+    std::cout<<"Standard/MOS build selection, mixed hash/size rejection, and reference profile checks passed\n";
+test<64>();test<78>();std::array<std::uint8_t,10> truncated{};check(!decode(truncated));
     check(axis(128)==0&&axis(0)==-32768&&axis(255)==32767);
     for(unsigned i=0;i<5;++i)for(bool a:{false,true})check(canSupply(i,a)==(i==0&&a));
     Pad nav{};check(traceState(nav)==TraceState{});

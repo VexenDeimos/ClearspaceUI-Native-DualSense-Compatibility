@@ -42,3 +42,23 @@ Original native writer checks D-pad Left mask 0x04 or negative LX at RVA 0x1f49f
 ## v1.0.0 release
 
 The v0.1.10 implementation passed 34 of 35 in-game checklist items after follow-up correction of the vendor feedback result, including personal inventory horizontal analog feedback, duplicate prevention, grid boundaries, both controller models and USB/Bluetooth configurations. Vendor SAD movement clicking is missing and deferred; vendor navigation remains functional. v1.0.0 changes metadata, startup banner and documentation only. Historical experiment notes above describe earlier revisions, not outstanding failures in the release candidate.
+
+## v1.0.1 MOS Compatch 1.1 binary profile
+
+Reviewed from the supplied optional archive. InventoryDoll.dll: 459776 bytes; SHA-256 `0b4bb0ec3d18bafeb827f206c9978a34ffecf02783d075453582f7f20b1b0485`; PE image size 0x75000; import RVA 0x6a0f4. The original standard 5.1 profile is unchanged.
+
+| Reference | MOS RVA |
+|---|---|
+| Original XInput leaf helper | 0x1d400 |
+| Resolver IAT (GetProcAddress) | 0x510f0 |
+| Resolver return/store | 0x1d45f |
+| XInputGetState string | 0x541b8 |
+| Resolved cache / init flag | 0x6d5a0 / 0x6d5a8 |
+| Callers | 0x1da86 / 0x1e13f |
+| Trigger consumer | 0x1e2f9 |
+| InventoryMenu wrapper / original frame cache | 0x1cd20 / 0x6d4a8 |
+| Original frame call / store | 0x1cdca / 0x208fd |
+| Original frame setup | 0x2088b |
+| Vertical and horizontal request writer | 0x1ed25 / 0x1ed7f |
+
+The original game vtable slot (0x4c83268) and expected original game frame (0x15e7cd0) are unchanged. The original helper still resolves XInput and polls slots 0..3; both callers and trigger-consumer spans match the base build byte for byte. The frame call, cache store, wrapper destination, request values and resolver import are checked against the actual variant. No wildcard signature or fallback offset is used. The six MOS SWFs have the expected navigation, grid, focus, search and Gear Cards identifiers; their full ActionScript semantics have not been independently audited. In-game v1.0.1 candidate testing confirmed the MOS profile, native USB bridge and SAD vertical focus-event dispatch in the log, and controller functionality was reported working. Standard-build regression testing was also reported successful. This is not exhaustive validation of all MOS configurations. No upstream DLL or SWF is redistributed.

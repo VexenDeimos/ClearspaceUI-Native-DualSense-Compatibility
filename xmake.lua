@@ -1,6 +1,6 @@
 set_xmakever("3.0.0")
 set_project("ClearspaceUI_DualSenseCompatibility")
-set_version("1.0.0")
+set_version("1.0.1")
 set_languages("c++23")
 add_rules("mode.debug", "mode.release", "mode.releasedbg")
 includes(path.join(os.scriptdir(), "../CommonLibSF-libxse"))

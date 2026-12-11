@@ -1,6 +1,6 @@
 # Clearspace UI Native DualSense Compatibility
 
-**v1.0.0** | VexenDeimos | GPL-3.0-or-later
+**v1.0.1** | VexenDeimos | GPL-3.0-or-later
 
 Standalone SFSE companion for [Clearspace UI - Inventory Mod](https://www.nexusmods.com/starfield/mods/18708) 5.1 by Beelrose. Adds native DualSense and DualSense Edge support without replacing the original mod files. Starfield Advanced DualSense (SAD) is optional for USB and required for Bluetooth gameplay support.
 
@@ -14,12 +14,16 @@ Standalone SFSE companion for [Clearspace UI - Inventory Mod](https://www.nexusm
 ## Requirements and installation
 
 - Starfield 1.16.244.0 and compatible SFSE.
-- Clearspace UI - Inventory Mod 5.1, including the original InventoryDoll.dll (SHA-256 `e31126ce3599dd00ee6e99acc823a29f8ec491967d563ad74b918b11b14fecbf`).
+- Clearspace UI - Inventory Mod 5.1, with either the standard DLL or the optional Clearspace UI - Modular Outfit System Compatch 1.1 DLL. Install the MOS compatch and its dependencies normally if you use MOS. Both exact binary variants are recognized automatically; see the binary reference notes.
 - Native DualSense or DualSense Edge. SAD is optional over USB and required over Bluetooth.
 
-Install `ClearspaceUI_DualSenseCompatibility.dll` in `Data/SFSE/Plugins`, preferably as a separate mod in your mod manager. Keep the original InventoryDoll.dll, SWFs and configuration installed and enabled. No companion configuration is required. Disable this companion for Xbox controllers or software emulating XInput. Use one native Sony controller at a time. Restart the game after changing the controller configuration or enabling/disabling plugins. To uninstall, remove or disable only the companion DLL.
+Install `ClearspaceUI_DualSenseCompatibility.dll` in `Data/SFSE/Plugins`, preferably as a separate mod in your mod manager. Keep the active InventoryDoll.dll, SWFs and configuration from your chosen Clearspace variant installed and enabled. If using the MOS compatch, let its files win conflicts against the base mod as intended by the original author. Do not install another copy of this companion. No companion configuration is required. Disable this companion for Xbox controllers or software emulating XInput. Use one native Sony controller at a time. Restart the game after changing the controller configuration or enabling/disabling plugins. To uninstall, remove or disable only the companion DLL.
 
-## Tested configurations
+## v1.0.1 validation
+
+Both supplied DLL variants passed offline SHA-256, PE, code-reference, resolver, cache and original frame ownership reference checks. Profile selection is covered by portable tests. The v1.0.1 candidate was built and tested in-game with both the standard and MOS variants. Controller functionality was reported working in both configurations; the MOS log confirms successful profile detection, native USB input and SAD inventory focus-event dispatch. The full controller configuration matrix below is from the earlier standard-build release, not a separate exhaustive MOS test matrix. The release changes documentation and the startup log banner only relative to the tested v1.0.1 candidate. Vendor audio remains outside scope.
+
+## Tested configurations (v1.0.0 standard build)
 
 The v0.1.10 release candidate passed 34 of 35 in-game checklist items after a follow-up correction to the vendor audio result. All navigation, stability, controller shortcut and connection tests passed. v1.0.0 changes only version metadata, the startup log banner and documentation; runtime logic is unchanged. The release DLL must be rebuilt from this source.
 
@@ -41,6 +45,7 @@ The v0.1.10 release candidate passed 34 of 35 in-game checklist items after a fo
 
 - SAD movement clicking is missing in vendor menus. Vendor navigation and transactions remain functional. The optional feedback correction in this release is scoped to the personal inventory grid; vendor feedback is deferred to a future revision.
 
+- A longer exit-to-desktop delay was observed with Modular Outfit System installed, including when tested without this companion. The exact cause is unconfirmed. Allow the game time to finish shutdown before forcing it closed.
 - Vendor character-preview flickering was independently reproduced with both SAD and this companion disabled, including keyboard/mouse navigation. The underlying cause is unconfirmed and is outside this compatibility patch.
 - Rapid held-scroll audio cadence is not corrected by this release. This may involve SAD or the original menu's event behavior. Discrete personal inventory navigation clicks passed testing.
 - Physical Xbox/XInput controller support was not tested and is outside the companion's scope. Disable the companion when using Xbox or emulated XInput.

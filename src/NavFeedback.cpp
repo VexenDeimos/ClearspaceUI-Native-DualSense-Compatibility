@@ -2,7 +2,7 @@
 #include "SFSE/SFSE.h"
 #include "NavFeedback.h"
 #include "NavFeedbackPolicy.h"
-#include "NavReference.h"
+#include "BuildProfile.h"
 #include <Windows.h>
 #include <atomic>
 #include <cmath>
@@ -146,20 +146,21 @@ void publishNavigation(const Pad& p) noexcept{
     intent=navIntent(p);neutral=neutralForNavigation(p);stamp=GetTickCount64();
     if(intent==NavIntent::none&&!neutral)pending.reset();
 }
-void installNavigationFeedback(std::uint8_t* base) noexcept{
+void installNavigationFeedback(std::uint8_t* base,const BuildProfile& profile) noexcept{
     if(!GetModuleHandleW(L"StarfieldDualSense.dll")){REX::INFO("Clearspace feedback: SAD not loaded; optional correction inactive");return;}
     try{
         auto* game=reinterpret_cast<std::uint8_t*>(GetModuleHandleW(nullptr));
         if(!game)return;
-        auto matches=[&](auto r,const auto& ref){return region(base+r,ref.size(),base,true)&&std::memcmp(base+r,ref.data(),ref.size())==0;};
-        if(!matches(navCallRva,navCall)||!matches(navInstallRva,navInstall)||!matches(navRequestRva,navRequest)||!matches(navHorizontalRva,navHorizontal)){
-            REX::WARN("Clearspace feedback: live InventoryMenu frame reference mismatch; inactive");return;}
+        for(const auto& ref:profile.navRefs){
+            if(!region(base+ref.rva,ref.bytes.size(),base,true)||std::memcmp(base+ref.rva,ref.bytes.data(),ref.bytes.size())!=0){
+                REX::WARN("Clearspace feedback: live InventoryMenu frame reference mismatch at RVA 0x{:X}; inactive",ref.rva);return;}
+        }
         // Original mod already owns the game vtable slot. Verify that ownership
         // and the exact original frame pointer before touching only its cache.
-        auto* vslot=game+0x4c83268;auto* slot=reinterpret_cast<void* volatile*>(base+0x6e4a8);
-        auto* expected=game+0x15e7cd0;
-        if(!region(vslot,sizeof(void*),game)||!region(base+0x6e4a8,sizeof(void*),base)||!region(expected,1,game,true)||
-           *reinterpret_cast<void**>(vslot)!=base+0x1d540||*slot!=expected){
+        auto* vslot=game+profile.gameVtableRva;auto* slot=reinterpret_cast<void* volatile*>(base+profile.frameCacheRva);
+        auto* expected=game+profile.gameFrameRva;
+        if(!region(vslot,sizeof(void*),game)||!region(base+profile.frameCacheRva,sizeof(void*),base)||!region(expected,1,game,true)||
+           *reinterpret_cast<void**>(vslot)!=base+profile.frameWrapperRva||*slot!=expected){
             REX::WARN("Clearspace feedback: original InventoryMenu frame ownership unavailable; inactive");return;}
         DWORD old{};if(!VirtualProtect(const_cast<void**>(slot),sizeof(void*),PAGE_READWRITE,&old))return;
         original.store(reinterpret_cast<Frame>(expected),std::memory_order_release);

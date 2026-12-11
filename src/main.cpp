@@ -1,6 +1,6 @@
 #include "SFSE/SFSE.h"
 #include "Hid.h"
-#include "Reference.h"
+#include "BuildProfile.h"
 #include "NavFeedback.h"
 #include <Xinput.h>
 #include <bcrypt.h>
@@ -88,33 +88,41 @@ bool install(){
     std::array<wchar_t,32768> path{};auto len=GetModuleFileNameW(mod,path.data(),static_cast<DWORD>(path.size()));
     if(!len||len>=path.size())return false;
     std::ifstream f(std::filesystem::path(path.data()),std::ios::binary|std::ios::ate);
-    if(!f||f.tellg()!=static_cast<std::streamoff>(fileSize)){REX::WARN("Clearspace compatibility: unreviewed DLL file size; inactive");return false;}
-    std::vector<std::uint8_t> bytes(fileSize);f.seekg(0);if(!f.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
+    if(!f)return false;
+    const auto end=static_cast<std::streamoff>(f.tellg());
+    if(end<0||!supportedSize(static_cast<std::size_t>(end))){REX::WARN("Clearspace compatibility: unreviewed DLL file size {}; inactive",static_cast<long long>(end));return false;}
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(end));f.seekg(0);if(!f.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
     auto hash=sha256(bytes);REX::INFO("Clearspace compatibility: InventoryDoll SHA256 {}",hash);
-    if(hash!=expectedHash){REX::WARN("Clearspace compatibility: unreviewed DLL; inactive");return false;}
+    const auto* selected=selectProfile(bytes.size(),hash);
+    if(!selected){REX::WARN("Clearspace compatibility: unreviewed DLL; inactive");return false;}
+    const auto& profile=*selected;
+    REX::INFO("Clearspace compatibility: recognized build {}",profile.label);
     auto base=reinterpret_cast<std::uint8_t*>(mod);
     if(!region(base,4096,mod))return false;
     auto dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     if(dos->e_magic!=IMAGE_DOS_SIGNATURE||dos->e_lfanew<0||static_cast<std::size_t>(dos->e_lfanew)>4096-sizeof(IMAGE_NT_HEADERS64))return false;
     auto nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(base+dos->e_lfanew);
-    if(nt->Signature!=IMAGE_NT_SIGNATURE||nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64||nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC||nt->OptionalHeader.SizeOfImage!=imageSize||nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress!=importRva)return false;
-    auto matches=[&](std::uint32_t r,const auto& ref){return region(base+r,ref.size(),mod)&&std::memcmp(base+r,ref.data(),ref.size())==0;};
-    if(!matches(ref0Rva,ref0)||!matches(ref1Rva,ref1)||!matches(ref2Rva,ref2)||!matches(ref3Rva,ref3)||!region(base+nameRva,15,mod)||std::memcmp(base+nameRva,"XInputGetState",15)!=0||!region(base+resolverIat,sizeof(void*),mod)||!region(base+cacheRva,9,mod)){
-        REX::WARN("Clearspace compatibility: live reference mismatch; inactive");return false;
+    if(nt->Signature!=IMAGE_NT_SIGNATURE||nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64||nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC||nt->OptionalHeader.SizeOfImage!=profile.imageSize||nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress!=profile.importRva)return false;
+    auto matches=[&](const ByteReference& ref){return region(base+ref.rva,ref.bytes.size(),mod)&&std::memcmp(base+ref.rva,ref.bytes.data(),ref.bytes.size())==0;};
+    for(const auto& ref:profile.inputRefs)if(!matches(ref)){
+        REX::WARN("Clearspace compatibility: live input reference mismatch at RVA 0x{:X}; inactive",ref.rva);return false;
     }
-    auto* cache=reinterpret_cast<void* volatile*>(base+cacheRva);
+    if(!region(base+profile.nameRva,15,mod)||std::memcmp(base+profile.nameRva,"XInputGetState",15)!=0||!region(base+profile.resolverIat,sizeof(void*),mod)||!region(base+profile.cacheRva,9,mod)||!region(base+profile.initRva,1,mod)){
+        REX::WARN("Clearspace compatibility: live data reference mismatch; inactive");return false;
+    }
+    auto* cache=reinterpret_cast<void* volatile*>(base+profile.cacheRva);
     // The reviewed leaf poll helper only initializes/resolves XInput and
     // calls GetState for slots 0..3. Let it initialize its own cache rather
     // than intercepting a lazy GetProcAddress call or writing its init flag.
-    if(!*cache && base[initRva]==0){
+    if(!*cache && base[profile.initRva]==0){
         XINPUT_STATE probe{};
-        const auto poll=reinterpret_cast<PollHelper>(base+ref0Rva);
+        const auto poll=reinterpret_cast<PollHelper>(base+profile.inputRefs[0].rva);
         const bool connected=poll(&probe);
         REX::INFO("Clearspace compatibility: original poll initialized its cache; original XInput connected {}",connected);
     }
     const auto current=*cache;
     if(!current){REX::WARN("Clearspace compatibility: original XInput resolver left no cache; inactive");return false;}
-    if(base[initRva]!=1){REX::WARN("Clearspace compatibility: unexpected original init flag; inactive");return false;}
+    if(base[profile.initRva]!=1){REX::WARN("Clearspace compatibility: unexpected original init flag; inactive");return false;}
     bool known=false;
     for(auto name:modules){auto h=GetModuleHandleW(name);if(h&&reinterpret_cast<void*>(GetProcAddress(h,"XInputGetState"))==current){known=true;break;}}
     if(!known){REX::WARN("Clearspace compatibility: unexpected XInput cache; inactive");return false;}
@@ -122,8 +130,8 @@ bool install(){
     if(!exchange(cache,current,reinterpret_cast<void*>(&translated))){REX::WARN("Clearspace compatibility: cache exchange failed; inactive");return false;}
     REX::INFO("Clearspace compatibility: direct verified XInput cache bridge ACTIVE (InventoryDoll only)");
     installed.store(true,std::memory_order_release);
-    clearcompat::installNavigationFeedback(base);
-    REX::INFO("Clearspace compatibility: reviewed 5.1 DLL; no original files or executable instructions changed");return true;
+    clearcompat::installNavigationFeedback(base,profile);
+    REX::INFO("Clearspace compatibility: reviewed {}; no original files or executable instructions changed",profile.label);return true;
 }
 void message(SFSE::MessagingInterface::Message* m){
     if(!m||(m->type!=SFSE::MessagingInterface::kPostLoad&&m->type!=SFSE::MessagingInterface::kPostDataLoad)||installed.load(std::memory_order_acquire))return;
@@ -132,7 +140,7 @@ void message(SFSE::MessagingInterface::Message* m){
 }
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse){
     if(!sfse)return false;SFSE::Init(sfse);
-    REX::INFO("Clearspace compatibility: v1.0.0 public release; validated native controller bridge and optional SAD grid feedback");
+    REX::INFO("Clearspace compatibility: v1.0.1; standard and MOS build profiles");
     if(sfse->RuntimeVersion()!=SFSE::RUNTIME_SF_1_16_244){REX::WARN("Clearspace compatibility: unsupported game runtime; inactive");return true;}
     if(const auto* m=SFSE::GetMessagingInterface();!m||!m->RegisterListener(message))REX::WARN("Clearspace compatibility: messaging unavailable");return true;
 }
